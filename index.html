@@ -34,6 +34,9 @@ h3 { font-family:Georgia,"Noto Serif",serif; font-size:1.1rem; margin:20px 0 6px
 a { color:var(--pine); }
 #meal { text-align:center; padding:28px 20px; } #meal h2 { font-size:2rem; line-height:1.2; margin:6px 0 0; overflow-wrap:anywhere; }
 .when { margin:0; font-size:1.3rem; font-weight:800; color:var(--accent); } #meal .download { margin-top:20px; border:0; font-family:inherit; }
+.pic { display:block; width:100%; height:auto; max-height:70vh; object-fit:cover; border-radius:14px; margin:0 0 16px; background:var(--bg); }
+#mPhoto { margin:18px 0 0; } #mPhoto,#rPhoto,#rSteps .pic { aspect-ratio:4/3; }
+figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-weight:600; } #rSteps figure { margin:10px 0 4px; } #picList figure:last-child { margin-bottom:0; }
 #mList li { display:flex; gap:14px; } #mList b { flex:0 0 6.2em; font-weight:600; color:var(--muted); }
 </style>
 </head>
@@ -48,10 +51,13 @@ a { color:var(--pine); }
     <p class="when" id="mWhen"></p>
     <h2 id="mTitle"></h2>
     <p class="meta" id="mNote"></p>
+    <img class="pic" id="mPhoto" alt="" hidden>
     <button type="button" class="download" id="mRecipe" hidden>Visa receptet</button>
   </section>
+  <section class="card" id="pics" hidden><h2>Bilder</h2><div id="picList"></div></section>
   <section class="card" id="mDays" hidden><h2>Kommande middagar</h2><ul class="ing" id="mList"></ul></section>
   <article class="card" id="rCard">
+    <img class="pic" id="rPhoto" alt="" hidden>
     <h2 id="rTitle" style="font-size:1.7rem"></h2>
     <p id="rDesc" class="pre"></p>
     <p id="rFacts"><small></small></p>
@@ -65,7 +71,7 @@ a { color:var(--pine); }
     <a class="download" id="saveApp" href="#">Spara i min receptbok</a>
     <p class="meta">Du får granska receptet innan det sparas.</p>
   </section>
-  <p style="text-align:center"><small>Allt ligger i själva länken och sparas inte på någon server.</small></p>
+  <p style="text-align:center"><small>Texten ligger i själva länken. Bilder hämtas från familjens lagring och slutar visas efter ett dygn.</small></p>
 </main>
 <main id="download">
   <section class="card">
@@ -180,14 +186,31 @@ a { color:var(--pine); }
   }
   function list(x) { return Array.isArray(x) ? x.filter(function (y) { return typeof y === 'string' && y.trim(); }).slice(0, 300) : []; }
   function min(m) { return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min'; }
-  function recipe(o) {
+  /* Bilder: tidsbegränsade adresser till familjens lagring (se src/lib/sharePhotos.ts). Bara den adressformen godtas. */
+  function b64(t) { return btoa(String.fromCharCode.apply(null, new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function photos(f) {
+    return (f && Array.isArray(f.x) ? f.x : []).slice(0, 20).map(function (x) {
+      try {
+        var url = x[1] ? f.b + JSON.parse(x[0]).url.split('/').map(encodeURIComponent).join('/') + '?token=' + f.h + '.' + b64(x[0]) + '.' + x[1] : x[0];
+        return /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/sign\/recipe-images\/[^\s"'<>]+$/.test(url) ? { url: url, step: typeof x[2] === 'number' ? x[2] : -1, text: typeof x[3] === 'string' ? x[3].slice(0, 200) : '' } : null;
+      } catch (e) { return null; }
+    }).filter(Boolean);
+  }
+  function setPic(img, p) { img.hidden = !p; img.removeAttribute('src'); if (p) { img.onerror = function () { img.hidden = true; }; img.referrerPolicy = 'no-referrer'; img.src = p.url; } }
+  function figure(p) {
+    var f = document.createElement('figure'), i = new Image(); i.className = 'pic'; i.alt = p.text; i.referrerPolicy = 'no-referrer';
+    i.onerror = function () { var box = f.parentNode; f.remove(); if (box && box.id === 'picList' && !box.children.length) $('pics').hidden = true; }; // adressen har slutat gälla
+    i.src = p.url; f.appendChild(i); if (p.text) f.appendChild(el('figcaption', p.text)); return f;
+  }
+  function gallery(list) { $('pics').hidden = !list.length; $('picList').replaceChildren.apply($('picList'), list.map(figure)); }
+  function recipe(o, pics) {
     $('rTitle').textContent = String(o.t || 'Recept').slice(0, 200);
     $('rDesc').textContent = typeof o.d === 'string' ? o.d : ''; $('rDesc').hidden = !o.d;
     var t = (+o.p || 0) + (+o.c || 0);
     $('rFacts').firstChild.textContent = [+o.s ? String(+o.s).replace('.', ',') + ' portioner' : '', t ? min(t) : ''].filter(Boolean).join(' · ');
     $('rIng').replaceChildren.apply($('rIng'), list(o.i).map(function (x) { return x.slice(0, 2) === '# ' ? el('li', x.slice(2), 'grp') : el('li', x); }));
     var g = list(o.g); $('rStepsWrap').hidden = !g.length;
-    $('rSteps').replaceChildren.apply($('rSteps'), g.map(function (x) { return el('li', x); }));
+    $('rSteps').replaceChildren.apply($('rSteps'), g.map(function (x, k) { var li = el('li', x); pics.forEach(function (p) { if (p.step === k) li.appendChild(figure(p)); }); return li; }));
     var s = $('rSource'); s.replaceChildren();
     if (typeof o.u === 'string' && /^https?:\/\//i.test(o.u)) {
       var a = el('a', g.length ? String(o.n || 'Källa') : 'Läs hur du gör hos ' + String(o.n || new URL(o.u).hostname.replace(/^www\./, '')), g.length ? '' : 'download');
@@ -211,20 +234,25 @@ a { color:var(--pine); }
     var w = (Array.isArray(o.w) ? o.w : []).filter(function (x) { return Array.isArray(x) && /^\d{4}-\d\d-\d\d$/.test(x[0]) && typeof x[1] === 'string'; }).slice(0, 14);
     $('mDays').hidden = !w.length;
     $('mList').replaceChildren.apply($('mList'), w.map(function (x) { var li = el('li', ''); li.appendChild(el('b', day(x[0]))); li.appendChild(el('span', x[1].slice(0, 200))); return li; }));
+    var pics = photos(o.f), top = pics.filter(function (p) { return p.step < 0; })[0];
+    setPic($('mPhoto'), top); gallery(pics.filter(function (p) { return p !== top; }));
     $('mRecipe').hidden = !(o.r && typeof o.r === 'object');
-    if (!$('mRecipe').hidden) { recipe(o.r); $('mRecipe').onclick = function () { $('rCard').hidden = false; $('mRecipe').hidden = true; $('rCard').scrollIntoView({ behavior: 'smooth' }); }; }
+    if (!$('mRecipe').hidden) { recipe(o.r, pics); $('rPhoto').hidden = true; $('mRecipe').onclick = function () { $('rCard').hidden = false; $('mRecipe').hidden = true; $('rCard').scrollIntoView({ behavior: 'smooth' }); }; }
   }
   function show() {
     var m = /^#([RM][ZJ]\.[A-Za-z0-9_-]{20,20000})$/.exec(location.hash), isMeal = !!m && m[1].charAt(0) === 'M';
     clearInterval(tick);
     $('shared').hidden = !m; $('download').hidden = !!m;
-    $('meal').hidden = $('mDays').hidden = !isMeal; $('rCard').hidden = $('rSave').hidden = isMeal;
+    $('shared').insertBefore($('pics'), isMeal ? $('mDays') : $('rSave'));
+    $('pics').hidden = true; $('meal').hidden = $('mDays').hidden = !isMeal; $('rCard').hidden = $('rSave').hidden = isMeal;
     if (!m) return;
     document.querySelectorAll('#shared h3, #rIng').forEach(function (e) { e.hidden = false; });
     document.querySelector('.tag').textContent = isMeal ? '' : 'Någon har delat ett recept med dig';
     unpack(m[1].slice(1)).then(function (o) {
       if (isMeal) return meal(o);
-      recipe(o); document.title = $('rTitle').textContent;
+      var pics = photos(o.f), top = pics.filter(function (p) { return p.step < 0; })[0], n = list(o.g).length;
+      recipe(o, pics); setPic($('rPhoto'), top); gallery(pics.filter(function (p) { return p !== top && !(p.step >= 0 && p.step < n); }));
+      document.title = $('rTitle').textContent;
       $('saveApp').href = 'intent://recept/' + m[1] + '#Intent;scheme=familjensrecept;package=se.familjensrecept;S.browser_fallback_url=' + encodeURIComponent(location.href.split('#')[0]) + ';end';
     }).catch(function () {
       $('meal').hidden = $('mDays').hidden = $('rSave').hidden = true; $('rCard').hidden = false;
