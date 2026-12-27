@@ -39,9 +39,18 @@ a { color:var(--pine); }
 </header>
 <main>
   <section class="card">
+    <div id="inviteTop" hidden>
+      <h2>Du är inbjuden!</h2>
+      <p><b>1.</b> Ladda ned och installera appen. Har du den redan? Gå till steg 2.</p>
+    </div>
     <a class="download" id="dl" href="familjens-recept.apk" download>⬇ Ladda ned appen</a>
     <p class="meta" id="meta">Söker senaste versionen…</p>
     <details id="older" hidden><summary><small>Äldre versioner</small></summary><ul id="olderList"></ul></details>
+    <div id="inviteOpen" hidden>
+      <p style="margin-top:20px"><b>2.</b> Kom tillbaka hit när appen är installerad och tryck här:</p>
+      <a class="download" id="openApp" style="background:var(--accent);color:var(--bg)" href="#">Öppna inbjudan i appen</a>
+      <p class="meta">Händer inget? <button id="copyCode" type="button" style="font:inherit;color:var(--pine);background:none;border:0;text-decoration:underline;padding:12px 4px">Kopiera inbjudan</button> och klistra in den i appen under ”Jag har fått en inbjudan”.</p>
+    </div>
   </section>
 
   <section class="card">
@@ -50,7 +59,7 @@ a { color:var(--pine); }
       <li>Tryck <b>Ladda ned appen</b> och öppna filen när den laddats ned.</li>
       <li>Om telefonen frågar: <b>tillåt installation</b> från webbläsaren eller Filer.</li>
       <li>Varnar Play Protect: tryck <b>Mer information → Installera ändå</b>. Appen finns inte i Play Butik, därför varningen.</li>
-      <li>Öppna appen och välj <b>Jag har fått en inbjudan</b> – klistra in inbjudan du fått från familjen.</li>
+      <li>Öppna länken i din inbjudan igen och tryck <b>Öppna inbjudan i appen</b>. Du kan också öppna appen, välja <b>Jag har fått en inbjudan</b> och klistra in hela meddelandet.</li>
     </ol>
     <p><small>Har du redan appen? Ladda ned och installera ovanpå – dina recept ligger kvar.</small></p>
   </section>
@@ -59,11 +68,11 @@ a { color:var(--pine); }
     <h2>Det här kan appen</h2>
     <div class="features">
       <div class="feature"><b>📖 Recept</b>Egna recept med foton, betyg och portioner</div>
-      <div class="feature"><b>🗓️ Veckomeny</b>Planera veckan – förslag som tar hänsyn till allergier</div>
+      <div class="feature"><b>🗓️ Veckomeny</b>Planera veckan – med förslag ur era egna recept</div>
       <div class="feature"><b>🛒 Inköpslista</b>Delad, bocka av i butiken, även offline</div>
       <div class="feature"><b>📥 Import</b>Från länk, text eller foto</div>
       <div class="feature"><b>🍳 Laga</b>Stora steg och timers i köket</div>
-      <div class="feature"><b>✨ Assistent</b>Fråga om recept och planering (valfritt)</div>
+      <div class="feature"><b>✨ Assistent</b>Fråga om recept och planering, om familjen har slagit på den</div>
     </div>
   </section>
 
@@ -106,6 +115,22 @@ a { color:var(--pine); }
       }
     })
     .catch(function () { meta.textContent = 'För Android'; });
+})();
+/*
+ * Inbjudningslänk: …/Recipe/#FR1.<kod>. Det efter # skickas aldrig till GitHub – det finns bara i mottagarens webbläsare.
+ * Knappen öppnar appen med koden ifylld. Appen frågar innan den ansluter.
+ */
+(function () {
+  function show() {
+    var m = /^#(FR1S?\.[A-Za-z0-9_-]{20,2000})$/.exec(location.hash);
+    if (!m) return;
+    var code = m[1], back = encodeURIComponent(location.href);
+    document.getElementById('openApp').href = 'intent://inbjudan/' + code + '#Intent;scheme=familjensrecept;package=se.familjensrecept;S.browser_fallback_url=' + back + ';end';
+    document.getElementById('inviteTop').hidden = document.getElementById('inviteOpen').hidden = false;
+    var c = document.getElementById('copyCode');
+    c.onclick = function () { navigator.clipboard.writeText(code).then(function () { c.textContent = 'Kopierad'; }, function () { c.textContent = 'Kunde inte kopiera'; }); };
+  }
+  show(); window.addEventListener('hashchange', show);
 })();
 </script>
 </body>
