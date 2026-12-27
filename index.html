@@ -28,7 +28,13 @@ ol { padding-left:1.25em; margin:0; } li { margin:6px 0; }
 .feature { background:var(--bg); border-radius:14px; padding:12px; font-size:.92rem; }
 .feature b { display:block; font-size:1rem; }
 small { color:var(--muted); }
+h3 { font-family:Georgia,"Noto Serif",serif; font-size:1.1rem; margin:20px 0 6px; } .pre { white-space:pre-line; } [hidden] { display:none !important; }
+.ing { list-style:none; padding:0; margin:0; } .ing li { padding:7px 0; margin:0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; } .ing .grp { font-weight:700; padding-top:16px; }
+#rSteps li { margin:10px 0; overflow-wrap:anywhere; }
 a { color:var(--pine); }
+#meal { text-align:center; padding:28px 20px; } #meal h2 { font-size:2rem; line-height:1.2; margin:6px 0 0; overflow-wrap:anywhere; }
+.when { margin:0; font-size:1.3rem; font-weight:800; color:var(--accent); } #meal .download { margin-top:20px; border:0; font-family:inherit; }
+#mList li { display:flex; gap:14px; } #mList b { flex:0 0 6.2em; font-weight:600; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -37,7 +43,31 @@ a { color:var(--pine); }
   <h1>Familjens recept</h1>
   <p class="tag">Familjens egen receptbok – även offline</p>
 </header>
-<main>
+<main id="shared" hidden>
+  <section class="card" id="meal" hidden>
+    <p class="when" id="mWhen"></p>
+    <h2 id="mTitle"></h2>
+    <p class="meta" id="mNote"></p>
+    <button type="button" class="download" id="mRecipe" hidden>Visa receptet</button>
+  </section>
+  <section class="card" id="mDays" hidden><h2>Kommande middagar</h2><ul class="ing" id="mList"></ul></section>
+  <article class="card" id="rCard">
+    <h2 id="rTitle" style="font-size:1.7rem"></h2>
+    <p id="rDesc" class="pre"></p>
+    <p id="rFacts"><small></small></p>
+    <h3>Ingredienser</h3>
+    <ul id="rIng" class="ing"></ul>
+    <div id="rStepsWrap"><h3>Gör så här</h3><ol id="rSteps"></ol></div>
+    <p id="rSource"></p>
+  </article>
+  <section class="card" id="rSave">
+    <h2>Har du appen?</h2>
+    <a class="download" id="saveApp" href="#">Spara i min receptbok</a>
+    <p class="meta">Du får granska receptet innan det sparas.</p>
+  </section>
+  <p style="text-align:center"><small>Allt ligger i själva länken och sparas inte på någon server.</small></p>
+</main>
+<main id="download">
   <section class="card">
     <div id="inviteTop" hidden>
       <h2>Du är inbjuden!</h2>
@@ -129,6 +159,78 @@ a { color:var(--pine); }
     document.getElementById('inviteTop').hidden = document.getElementById('inviteOpen').hidden = false;
     var c = document.getElementById('copyCode');
     c.onclick = function () { navigator.clipboard.writeText(code).then(function () { c.textContent = 'Kopierad'; }, function () { c.textContent = 'Kunde inte kopiera'; }); };
+  }
+  show(); window.addEventListener('hashchange', show);
+})();
+/*
+ * Delat recept: …/Recipe/#RZ.<kod>. Måltid ("maten är klar"): …/Recipe/#MZ.<kod>, bara att läsa. Hela receptet ligger i koden (se src/lib/shareRecipe.ts) och visas här.
+ * Allt skrivs som text (textContent), aldrig som HTML, och bara http(s)-länkar blir klickbara.
+ */
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  function el(tag, text, cls) { var e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+  async function unpack(code) {
+    var bytes = Uint8Array.from(atob(code.slice(2).replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); });
+    if (code.charAt(0) === 'Z') {
+      var r = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [], n = 0;
+      for (;;) { var x = await r.read(); if (x.done) break; n += x.value.length; if (n > 200000) throw new Error('för stort'); parts.push(x.value); }
+      bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function list(x) { return Array.isArray(x) ? x.filter(function (y) { return typeof y === 'string' && y.trim(); }).slice(0, 300) : []; }
+  function min(m) { return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min'; }
+  function recipe(o) {
+    $('rTitle').textContent = String(o.t || 'Recept').slice(0, 200);
+    $('rDesc').textContent = typeof o.d === 'string' ? o.d : ''; $('rDesc').hidden = !o.d;
+    var t = (+o.p || 0) + (+o.c || 0);
+    $('rFacts').firstChild.textContent = [+o.s ? String(+o.s).replace('.', ',') + ' portioner' : '', t ? min(t) : ''].filter(Boolean).join(' · ');
+    $('rIng').replaceChildren.apply($('rIng'), list(o.i).map(function (x) { return x.slice(0, 2) === '# ' ? el('li', x.slice(2), 'grp') : el('li', x); }));
+    var g = list(o.g); $('rStepsWrap').hidden = !g.length;
+    $('rSteps').replaceChildren.apply($('rSteps'), g.map(function (x) { return el('li', x); }));
+    var s = $('rSource'); s.replaceChildren();
+    if (typeof o.u === 'string' && /^https?:\/\//i.test(o.u)) {
+      var a = el('a', g.length ? String(o.n || 'Källa') : 'Läs hur du gör hos ' + String(o.n || new URL(o.u).hostname.replace(/^www\./, '')), g.length ? '' : 'download');
+      a.href = o.u; a.rel = 'noopener noreferrer nofollow'; s.appendChild(a);
+    } else if (typeof o.n === 'string' && o.n) s.appendChild(el('small', 'Källa: ' + o.n));
+  }
+  /* Måltid: "Maten är klar!" eller "Vi äter kl 18:15" (om 12 minuter). Se SharedMeal i src/lib/shareRecipe.ts. */
+  var tick;
+  function day(iso, long) { var t = new Date(iso + 'T12:00:00').toLocaleDateString('sv-SE', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+  function meal(o) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(o.d) || !/^\d\d:\d\d$/.test(o.h) || typeof o.m !== 'string' || !o.m.trim()) throw new Error('fel format');
+    var at = new Date(o.d + 'T' + o.h + ':00');
+    $('mTitle').textContent = document.title = o.m.slice(0, 200);
+    function update() {
+      var left = Math.ceil((at - Date.now()) / 60000), old = left < -180;
+      document.querySelector('.tag').textContent = old ? 'Det här gällde en tidigare måltid' : 'Dags att äta';
+      $('mWhen').textContent = old ? day(o.d, true) : o.k === 'now' ? 'Maten är klar!' : left > 0 ? 'Vi äter kl ' + o.h : 'Nu äter vi!';
+      $('mNote').textContent = old ? '' : o.k === 'now' ? 'Skickat kl ' + o.h : left > 0 && left <= 600 ? 'Om ' + min(left) : left > 600 ? day(o.d, true) : '';
+    }
+    update(); clearInterval(tick); tick = setInterval(update, 15000);
+    var w = (Array.isArray(o.w) ? o.w : []).filter(function (x) { return Array.isArray(x) && /^\d{4}-\d\d-\d\d$/.test(x[0]) && typeof x[1] === 'string'; }).slice(0, 14);
+    $('mDays').hidden = !w.length;
+    $('mList').replaceChildren.apply($('mList'), w.map(function (x) { var li = el('li', ''); li.appendChild(el('b', day(x[0]))); li.appendChild(el('span', x[1].slice(0, 200))); return li; }));
+    $('mRecipe').hidden = !(o.r && typeof o.r === 'object');
+    if (!$('mRecipe').hidden) { recipe(o.r); $('mRecipe').onclick = function () { $('rCard').hidden = false; $('mRecipe').hidden = true; $('rCard').scrollIntoView({ behavior: 'smooth' }); }; }
+  }
+  function show() {
+    var m = /^#([RM][ZJ]\.[A-Za-z0-9_-]{20,20000})$/.exec(location.hash), isMeal = !!m && m[1].charAt(0) === 'M';
+    clearInterval(tick);
+    $('shared').hidden = !m; $('download').hidden = !!m;
+    $('meal').hidden = $('mDays').hidden = !isMeal; $('rCard').hidden = $('rSave').hidden = isMeal;
+    if (!m) return;
+    document.querySelectorAll('#shared h3, #rIng').forEach(function (e) { e.hidden = false; });
+    document.querySelector('.tag').textContent = isMeal ? '' : 'Någon har delat ett recept med dig';
+    unpack(m[1].slice(1)).then(function (o) {
+      if (isMeal) return meal(o);
+      recipe(o); document.title = $('rTitle').textContent;
+      $('saveApp').href = 'intent://recept/' + m[1] + '#Intent;scheme=familjensrecept;package=se.familjensrecept;S.browser_fallback_url=' + encodeURIComponent(location.href.split('#')[0]) + ';end';
+    }).catch(function () {
+      $('meal').hidden = $('mDays').hidden = $('rSave').hidden = true; $('rCard').hidden = false;
+      $('rTitle').textContent = isMeal ? 'Länken kunde inte läsas' : 'Receptet kunde inte läsas'; $('rFacts').firstChild.textContent = 'Länken är ofullständig eller webbläsaren för gammal. Be om en ny länk.';
+      document.querySelectorAll('#shared h3, #rIng, #rStepsWrap').forEach(function (e) { e.hidden = true; });
+    });
   }
   show(); window.addEventListener('hashchange', show);
 })();
