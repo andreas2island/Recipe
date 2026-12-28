@@ -291,7 +291,7 @@ figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-we
  * Senaste menyn sparas i webbläsaren så att sidan fungerar även utan nät. Allt skrivs som text, aldrig som HTML.
  */
 (function () {
-  var $ = function (id) { return document.getElementById(id); }, KEY = 'fr-meny', LABEL = { frukost: 'Frukost', lunch: 'Lunch', kvällsmat: 'Kvällsmat' };
+  var $ = function (id) { return document.getElementById(id); }, KEY = 'fr-meny', LABEL = { frukost: 'Frukost', lunch: 'Lunch', fika: 'Fika', kvällsmat: 'Kvällsmat' };
   var cur = null, seq = 0, start = document.title, startTag = document.querySelector('.tag').textContent;
   function el(t, text, c) { var e = document.createElement(t); if (text) e.textContent = text; if (c) e.className = c; return e; }
   function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
