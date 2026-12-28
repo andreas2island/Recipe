@@ -32,12 +32,15 @@ h3 { font-family:Georgia,"Noto Serif",serif; font-size:1.1rem; margin:20px 0 6px
 .ing { list-style:none; padding:0; margin:0; } .ing li { padding:7px 0; margin:0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; } .ing .grp { font-weight:700; padding-top:16px; }
 #rSteps li { margin:10px 0; overflow-wrap:anywhere; }
 a { color:var(--pine); }
-#meal { text-align:center; padding:28px 20px; } #meal h2 { font-size:2rem; line-height:1.2; margin:6px 0 0; overflow-wrap:anywhere; }
+#meal,.today { text-align:center; padding:28px 20px; } #meal h2,.today h2 { font-size:2rem; line-height:1.2; margin:6px 0 0; overflow-wrap:anywhere; }
 .when { margin:0; font-size:1.3rem; font-weight:800; color:var(--accent); } #meal .download { margin-top:20px; border:0; font-family:inherit; }
 .pic { display:block; width:100%; height:auto; max-height:70vh; object-fit:cover; border-radius:14px; margin:0 0 16px; background:var(--bg); }
 #mPhoto { margin:18px 0 0; } #mPhoto,#rPhoto,#rSteps .pic { aspect-ratio:4/3; }
 figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-weight:600; } #rSteps figure { margin:10px 0 4px; } #picList figure:last-child { margin-bottom:0; }
-#mList li { display:flex; gap:14px; } #mList b { flex:0 0 6.2em; font-weight:600; color:var(--muted); }
+#wishForm { display:grid; gap:12px; } #wishForm label { font-weight:600; } #wishForm input { display:block; width:100%; min-height:52px; margin-top:4px; padding:0 14px; font:inherit; font-weight:400; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:12px; } #wishForm .download { border:0; font-family:inherit; } #wishForm .download:disabled { opacity:.5; }
+.plain { font:inherit; min-height:48px; padding:0 16px; color:var(--pine); background:none; border:0; text-decoration:underline; }
+.days span small { display:block; color:var(--muted); } .days .none { color:var(--muted); }
+#mList li,.days li { display:flex; gap:14px; } #mList b,.days b { flex:0 0 6.2em; font-weight:600; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -46,6 +49,25 @@ figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-we
   <h1>Familjens recept</h1>
   <p class="tag">Familjens egen receptbok – även offline</p>
 </header>
+<main id="menu" hidden>
+  <section class="card today">
+    <p class="when" id="wDay"></p>
+    <h2 id="wTitle"></h2>
+    <p class="meta" id="wMore" hidden></p>
+  </section>
+  <section class="card" id="wWeek" hidden><h2>Kommande dagar</h2><ul class="ing days" id="wList"></ul></section>
+  <section class="card" id="wWish" hidden>
+    <h2>Önska en rätt</h2>
+    <form id="wishForm">
+      <label>Vad vill du äta?<input id="wishText" maxlength="80" autocomplete="off" enterkeyhint="send" placeholder="T.ex. tacos"></label>
+      <label>Ditt förnamn (valfritt)<input id="wishName" maxlength="30" autocomplete="off"></label>
+      <button type="submit" class="download" id="wishSend">Skicka önskemål</button>
+    </form>
+    <p class="meta" id="wishMsg" role="status"></p>
+  </section>
+  <section class="card" id="wTip" hidden><h2>Spara på hemskärmen</h2><p id="wTipText"></p><p class="meta">Sidan visar alltid den senaste menyn.</p></section>
+  <p style="text-align:center"><small id="wAt" role="status"></small><br><button type="button" id="wReload" class="plain">Uppdatera</button></p>
+</main>
 <main id="shared" hidden>
   <section class="card" id="meal" hidden>
     <p class="when" id="mWhen"></p>
@@ -74,6 +96,7 @@ figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-we
   <p style="text-align:center"><small>Texten ligger i själva länken. Bilder hämtas från familjens lagring och slutar visas efter ett dygn.</small></p>
 </main>
 <main id="download">
+  <section class="card" id="myMenu" hidden><a class="download" id="myMenuLink" href="#">🍽️ Öppna veckomenyn</a></section>
   <section class="card">
     <div id="inviteTop" hidden>
       <h2>Du är inbjuden!</h2>
@@ -261,6 +284,108 @@ figure { margin:0 0 18px; } figure .pic { margin:0 0 6px; } figcaption { font-we
     });
   }
   show(); window.addEventListener('hashchange', show);
+})();
+/*
+ * Fast menylänk: …/Recipe/#V1.<kod>. Koden innehåller serverns adress, den publika nyckeln och menylänkens kod.
+ * Hämtar dag, måltid och rätt från familjens databas (funktionen public_menu) – inget annat går att läsa med den.
+ * Senaste menyn sparas i webbläsaren så att sidan fungerar även utan nät. Allt skrivs som text, aldrig som HTML.
+ */
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, KEY = 'fr-meny', LABEL = { frukost: 'Frukost', lunch: 'Lunch', kvällsmat: 'Kvällsmat' };
+  var cur = null, seq = 0, start = document.title, startTag = document.querySelector('.tag').textContent;
+  function el(t, text, c) { var e = document.createElement(t); if (text) e.textContent = text; if (c) e.className = c; return e; }
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function save(v) { try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); else localStorage.removeItem(KEY); } catch (e) { /* ingen lagring */ } }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(n) { var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function name(day, o) { var t = new Date(day + 'T12:00:00').toLocaleDateString('sv-SE', o); return t.charAt(0).toUpperCase() + t.slice(1); }
+  function read(code) {
+    try {
+      var o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.slice(3).replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); })));
+      return /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(o.u) && typeof o.k === 'string' && /^[0-9a-f]{64}$/.test(o.t) ? o : null;
+    } catch (e) { return null; }
+  }
+  function message(title, note) { $('wDay').textContent = ''; $('wTitle').textContent = title; $('wMore').textContent = note; $('wMore').hidden = !note; $('wWeek').hidden = $('wTip').hidden = $('wWish').hidden = true; $('wAt').textContent = ''; }
+  function draw(data, at, stale) {
+    var by = {};
+    (data && Array.isArray(data.meals) ? data.meals : []).slice(0, 200).forEach(function (x) {
+      if (x && /^\d{4}-\d\d-\d\d$/.test(x.d) && typeof x.t === 'string' && typeof x.m === 'string') (by[x.d] = by[x.d] || []).push(x);
+    });
+    var today = by[iso(0)] || [], dinner = today.filter(function (x) { return x.m === 'middag'; }), rest = today.filter(function (x) { return x.m !== 'middag'; });
+    $('wDay').textContent = 'Idag · ' + name(iso(0), { weekday: 'long' });
+    $('wTitle').textContent = dinner.map(function (x) { return x.t; }).join(' och ') || 'Ingen middag planerad än';
+    $('wMore').textContent = rest.map(function (x) { return (LABEL[x.m] || x.m) + ': ' + x.t; }).join(' · '); $('wMore').hidden = !rest.length;
+    var rows = [];
+    for (var n = 1; n <= 13; n++) {
+      var d = iso(n), meals = by[d] || [];
+      if (n > 6 && !meals.length) continue; // de närmaste sju dagarna visas alltid, resten bara om något är planerat
+      var li = el('li'), box = el('span'), main = meals.filter(function (x) { return x.m === 'middag'; });
+      li.appendChild(el('b', n === 1 ? 'Imorgon' : name(d, { weekday: 'short', day: 'numeric', month: 'numeric' })));
+      box.appendChild(document.createTextNode(main.map(function (x) { return x.t; }).join(' och ') || (meals.length ? '' : '–')));
+      meals.filter(function (x) { return x.m !== 'middag'; }).forEach(function (x) { box.appendChild(el('small', (LABEL[x.m] || x.m) + ': ' + x.t)); });
+      if (!meals.length) box.className = 'none';
+      li.appendChild(box); rows.push(li);
+    }
+    $('wList').replaceChildren.apply($('wList'), rows); $('wWeek').hidden = $('wWish').hidden = false;
+    var t = new Date(at), time = pad(t.getHours()) + ':' + pad(t.getMinutes());
+    $('wAt').textContent = (stale ? 'Inget nät. Visar menyn från ' : 'Uppdaterad ') + (t.toDateString() === new Date().toDateString() ? 'kl ' + time : t.toLocaleDateString('sv-SE') + ' kl ' + time);
+    var home = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    $('wTipText').textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Tryck på dela-knappen och välj Lägg till på hemskärmen.' : 'Tryck på webbläsarens meny och välj Lägg till på startskärmen.';
+    $('wTip').hidden = !!home;
+  }
+  function refresh() {
+    if (!cur) return;
+    var me = ++seq, c = cur, ctrl = new AbortController(), t = setTimeout(function () { ctrl.abort(); }, 15000);
+    rpc('public_menu', { p_token: c.o.t }, ctrl.signal)
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (data) {
+        if (me !== seq) return;
+        if (data === null) { save(null); message('Länken är avstängd', 'Be om en ny länk.'); return; }
+        var at = Date.now(); save({ c: c.code, at: at, data: data }); draw(data, at, false);
+      })
+      .catch(function () {
+        if (me !== seq) return;
+        var s = load();
+        if (s && s.c === c.code) draw(s.data, s.at, true); else message('Kunde inte hämta menyn', 'Kontrollera nätet och tryck Uppdatera.');
+      }).then(function () { clearTimeout(t); });
+  }
+  function rpc(name, body, signal) {
+    return fetch(cur.o.u + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: cur.o.k, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+  }
+  $('wishForm').onsubmit = function (e) {
+    e.preventDefault();
+    var t = $('wishText').value.trim(), n = $('wishName').value.trim(), msg = $('wishMsg');
+    if (!cur || $('wishSend').disabled) return;
+    if (t.length < 2) { msg.textContent = 'Skriv vad du vill äta.'; $('wishText').focus(); return; }
+    $('wishSend').disabled = true; msg.textContent = 'Skickar…';
+    try { localStorage.setItem('fr-namn', n); } catch (x) { /* ingen lagring */ }
+    rpc('public_add_wish', { p_token: cur.o.t, p_wish: t, p_name: n }).then(function (r) {
+      if (r.status === 404) return 'old'; if (!r.ok) throw new Error(r.status); return r.json();
+    }).then(function (a) {
+      if (a === null) { save(null); message('Länken är avstängd', 'Be om en ny länk.'); return; }
+      if (a === 'ok') $('wishText').value = '';
+      msg.textContent = a === 'ok' ? 'Tack! ' + t + ' är önskat.' : a === 'duplicate' ? t + ' är redan önskat.' : a === 'full' ? 'Det finns redan många önskemål. Försök igen senare.' : a === 'old' ? 'Det går inte att önska än. Säg det hemma i stället!' : 'Skriv vad du vill äta.';
+    }).catch(function () { msg.textContent = 'Det gick inte att skicka. Kontrollera nätet och försök igen.'; }).then(function () { $('wishSend').disabled = false; });
+  };
+  try { $('wishName').value = localStorage.getItem('fr-namn') || ''; } catch (e) { /* ingen lagring */ }
+  function show() {
+    var m = /^#(V1\.[A-Za-z0-9_-]{20,4000})$/.exec(location.hash), was = !!cur; cur = null; seq++;
+    var s = load();
+    $('myMenu').hidden = !(s && s.c && location.hash.length < 2); if (s && s.c) $('myMenuLink').href = '#' + s.c;
+    $('menu').hidden = !m;
+    if (!m) { if (was && location.hash.length < 2) { document.title = start; document.querySelector('.tag').textContent = startTag; } return; }
+    $('shared').hidden = $('download').hidden = true;
+    document.title = 'Veckans meny'; document.querySelector('.tag').textContent = 'Veckans meny';
+    var o = read(m[1]);
+    if (!o) { message('Länken kunde inte läsas', 'Den är ofullständig. Be om en ny länk.'); return; }
+    cur = { code: m[1], o: o };
+    if (s && s.c === m[1]) draw(s.data, s.at, false); else message('Hämtar menyn…', '');
+    refresh();
+  }
+  $('wReload').onclick = refresh;
+  show(); window.addEventListener('hashchange', show); window.addEventListener('online', refresh);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
+  setInterval(function () { if (document.visibilityState === 'visible') refresh(); }, 300000);
 })();
 </script>
 </body>
